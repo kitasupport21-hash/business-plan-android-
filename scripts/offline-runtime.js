@@ -188,6 +188,36 @@
     purchase.paid_amount = Math.max(0, num(purchase.paid_amount) + delta);
     purchase.balance = Math.max(0, num(purchase.total_amount) - num(purchase.paid_amount));
   }
+  function validateLinkedPayment(ws, payment, previous) {
+    var orderIds = {};
+    var purchaseIds = {};
+    [previous, payment].forEach(function (item) {
+      if (!item) return;
+      if (item.related_type === "order" && item.related_id) orderIds[item.related_id] = true;
+      if (item.related_type === "purchase" && item.related_id) purchaseIds[item.related_id] = true;
+    });
+    var orderDelta = function (item) { return num(item.amount) * (item.direction === "out" ? -1 : 1); };
+    var purchaseDelta = function (item) { return num(item.amount) * (item.direction === "in" ? -1 : 1); };
+    var orderError = Object.keys(orderIds).some(function (id) {
+      var order = list(ws, "orders").find(function (record) { return record.id === id; });
+      if (!order) return false;
+      var projected = num(order.paid_amount);
+      if (previous && previous.related_type === "order" && previous.related_id === id) projected -= orderDelta(previous);
+      if (payment && payment.related_type === "order" && payment.related_id === id) projected += orderDelta(payment);
+      return projected < -0.000001 || projected > num(order.total_amount) + 0.000001;
+    });
+    if (orderError) return "Payment would make the linked order overpaid or create an invalid refund.";
+    var purchaseError = Object.keys(purchaseIds).some(function (id) {
+      var purchase = list(ws, "purchases").find(function (record) { return record.id === id; });
+      if (!purchase) return false;
+      var projected = num(purchase.paid_amount);
+      if (previous && previous.related_type === "purchase" && previous.related_id === id) projected -= purchaseDelta(previous);
+      if (payment && payment.related_type === "purchase" && payment.related_id === id) projected += purchaseDelta(payment);
+      return projected < -0.000001 || projected > num(purchase.total_amount) + 0.000001;
+    });
+    if (purchaseError) return "Payment would overpay the linked supplier purchase or create an invalid reversal.";
+    return "";
+  }
   function canApplyOrderStock(ws, order, restoreOrder) {
     var required = {};
     (order.items || []).forEach(function (item) { if (item.product_id) required[item.product_id] = (required[item.product_id] || 0) + num(item.quantity); });
@@ -426,6 +456,8 @@
         if (entity === "payments") {
           nextRecord.amount = num(nextRecord.amount);
           if (nextRecord.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
+          var paymentValidation = validateLinkedPayment(currentWs, nextRecord, record);
+          if (paymentValidation) return fail(paymentValidation, 422);
         }
         if (entity === "orders") {
           var nextOrderTotal = orderTotal(nextRecord);
@@ -530,6 +562,8 @@
         data.direction = data.direction || "in";
         data.amount = num(data.amount);
         if (data.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
+        var paymentValidation = validateLinkedPayment(currentWs, data, null);
+        if (paymentValidation) return fail(paymentValidation, 422);
         rows.unshift(data);
         updateOrderPayment(currentWs, data, 1);
         updatePurchasePayment(currentWs, data, 1);

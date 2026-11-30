@@ -42,6 +42,9 @@ jobs:
 
       - name: Add native API transport bridge
         run: node scripts/patch-native-api.mjs
+      - name: Test offline business flows
+        run: node scripts/test-offline-runtime.mjs
+
 
       - name: Generate Android project
         run: npx cap add android
