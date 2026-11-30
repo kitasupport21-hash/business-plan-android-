@@ -40,6 +40,46 @@ const fields = [
   "]:null})"
 ].join(",");
 bundle = bundle.replace(deliveryAnchor, deliveryDue + "," + fields + orderStatus);
+const formTranslations = JSON.parse(await readFile("scripts/form-translations.json", "utf8"));
+const dictionaryAnchor = "}};function Zt(e,t){return!t||t===" + q + "en" + q + "?e:";
+if (!bundle.includes(dictionaryAnchor)) throw new Error("Could not locate translation dictionary for form labels.");
+bundle = bundle.replace(dictionaryAnchor, "}};Object.assign(Xt," + JSON.stringify(formTranslations) + ");function Zt(e,t){return!t||t===" + q + "en" + q + "?e:");
+const countryProfiles = {
+  IN:{name:"India",timezone:"Asia/Kolkata",locale:"en-IN"}, ID:{name:"Indonesia",timezone:"Asia/Jakarta",locale:"id-ID"},
+  US:{name:"United States",timezone:"America/New_York",locale:"en-US"}, GB:{name:"United Kingdom",timezone:"Europe/London",locale:"en-GB"},
+  MY:{name:"Malaysia",timezone:"Asia/Kuala_Lumpur",locale:"ms-MY"}, SG:{name:"Singapore",timezone:"Asia/Singapore",locale:"en-SG"}, AE:{name:"United Arab Emirates",timezone:"Asia/Dubai",locale:"ar-AE"},
+  AU:{name:"Australia",timezone:"Australia/Sydney",locale:"en-AU"}, CA:{name:"Canada",timezone:"America/Toronto",locale:"en-CA"}, PK:{name:"Pakistan",timezone:"Asia/Karachi",locale:"ur-PK"},
+  BD:{name:"Bangladesh",timezone:"Asia/Dhaka",locale:"bn-BD"}, PH:{name:"Philippines",timezone:"Asia/Manila",locale:"en-PH"}, JP:{name:"Japan",timezone:"Asia/Tokyo",locale:"ja-JP"}, CN:{name:"China",timezone:"Asia/Shanghai",locale:"zh-CN"},
+  DE:{name:"Germany",timezone:"Europe/Berlin",locale:"de-DE"}, FR:{name:"France",timezone:"Europe/Paris",locale:"fr-FR"}, ES:{name:"Spain",timezone:"Europe/Madrid",locale:"es-ES"},
+  BR:{name:"Brazil",timezone:"America/Sao_Paulo",locale:"pt-BR"}, ZA:{name:"South Africa",timezone:"Africa/Johannesburg",locale:"en-ZA"}, NG:{name:"Nigeria",timezone:"Africa/Lagos",locale:"en-NG"},
+  MX:{name:"Mexico",timezone:"America/Mexico_City",locale:"es-MX"}, NP:{name:"Nepal",timezone:"Asia/Kathmandu",locale:"ne-NP"}
+};
+const countryOptions = Object.entries(countryProfiles).map(([code,profile])=>"(0,j.jsx)("+q+"option"+q+",{value:"+q+code+q+",children:"+q+profile.name+q+"})").join(",");
+const countryControl = "(0,j.jsxs)("+q+"label"+q+",{children:["+q+"Country / region"+q+",(0,j.jsxs)("+q+"select"+q+",{value:l.country??"+q+"IN"+q+",onChange:e=>{let code=e.target.value,profile=window.__BP_COUNTRY_PROFILES__[code]||window.__BP_COUNTRY_PROFILES__.IN;u(state=>({...state,country:code,timezone:profile.timezone}));localStorage.setItem("+q+"bp-country"+q+",code);localStorage.setItem("+q+"bp-timezone"+q+",profile.timezone);localStorage.setItem("+q+"bp-locale"+q+",(l.language==="+q+"en"+q+"?profile.locale:({id:"+q+"id-ID"+q+",hi:"+q+"hi-IN"+q+",es:"+q+"es-ES"+q+",fr:"+q+"fr-FR"+q+",de:"+q+"de-DE"+q+",pt:"+q+"pt-BR"+q+",ar:"+q+"ar-AE"+q+",zh:"+q+"zh-CN"+q+",ja:"+q+"ja-JP"+q+",ko:"+q+"ko-KR"+q+",ms:"+q+"ms-MY"+q+"})[l.language]||profile.locale))},children:["+countryOptions+"]})]})"
+const businessTaxField = "(0,j.jsxs)("+q+"label"+q+",{children:["+q+"Business tax registration ID (GSTIN / NPWP)"+q+",(0,j.jsx)("+q+"input"+q+",{value:l.tax_id??"+q+q+",onChange:e=>u(state=>({...state,tax_id:e.target.value})),placeholder:"+q+"Enter only if registered"+q+"})]})";
+const currencyRowAnchor = "(0,j.jsxs)("+q+"div"+q+",{className:"+q+"settings-row"+q+",children:[(0,j.jsxs)("+q+"label"+q+",{children:["+q+"Currency"+q;
+if (!bundle.includes(currencyRowAnchor)) throw new Error("Could not locate currency settings row for country selector.");
+bundle = bundle.replace(currencyRowAnchor, countryControl + "," + businessTaxField + "," + currencyRowAnchor);
+const currencyIdr = "(0,j.jsx)("+q+"option"+q+",{value:"+q+"IDR"+q+",children:"+q+"IDR (Rp)"+q+"})";
+const moreCurrencies = [["EUR","EUR (€)"],["GBP","GBP (£)"],["MYR","MYR (RM)"],["SGD","SGD (S$)"],["AED","AED (د.إ)"],["AUD","AUD (A$)"],["CAD","CAD (C$)"],["PKR","PKR (Rs)"],["BDT","BDT (৳)"],["PHP","PHP (₱)"],["JPY","JPY (¥)"],["CNY","CNY (¥)"],["BRL","BRL (R$)"],["ZAR","ZAR (R)"],["NGN","NGN (₦)"],["MXN","MXN ($)"],["NPR","NPR (रु)"]];
+const extraCurrencyOptions = moreCurrencies.map(([code,name])=>"(0,j.jsx)("+q+"option"+q+",{value:"+q+code+q+",children:"+q+name+q+"})").join(",");
+if (bundle.includes(currencyIdr)) bundle = bundle.replace(currencyIdr,currencyIdr+","+extraCurrencyOptions);
+const moneyFormat = "F=(e,t="+q+"INR"+q+")=>new Intl.NumberFormat((localStorage.getItem("+q+"bp-locale"+q+")||"+q+"en-IN"+q+"),{style:"+q+"currency"+q+",currency:t}).format(Number(e)||0)";
+const oldMoneyFormat = "F=(e,t="+q+"INR"+q+")=>new Intl.NumberFormat("+q+"en-IN"+q+",{style:"+q+"currency"+q+",currency:t,maximumFractionDigits:t==="+q+"USD"+q+"?2:0}).format(Number(e)||0)";
+if (bundle.includes(oldMoneyFormat)) bundle = replaceOnce(bundle,oldMoneyFormat,moneyFormat,"locale-aware money formatting");
+const oldDateFormat = "nn=()=>new Date(Date.now()+330*60*1e3).toISOString().slice(0,10)";
+const newDateFormat = "nn=()=>{let parts=new Intl.DateTimeFormat("+q+"en-CA"+q+",{timeZone:localStorage.getItem("+q+"bp-timezone"+q+")||"+q+"Asia/Kolkata"+q+",year:"+q+"numeric"+q+",month:"+q+"2-digit"+q+",day:"+q+"2-digit"+q+"}).formatToParts(new Date()),values={};parts.forEach(part=>{if(part.type!=="+q+"literal"+q+")values[part.type]=part.value});return values.year+"+q+"-"+q+"+values.month+"+q+"-"+q+"+values.day}";
+if (bundle.includes(oldDateFormat)) bundle = replaceOnce(bundle,oldDateFormat,newDateFormat,"timezone-aware date default");
+const settingsLoadAnchor = "ee(o.data),w(s.data);let c=";
+const settingsLoadReplacement = "ee(o.data),w(s.data);localStorage.setItem("+q+"bp-country"+q+",o.data.country||"+q+"IN"+q+");localStorage.setItem("+q+"bp-timezone"+q+",o.data.timezone||(window.__BP_COUNTRY_PROFILES__[o.data.country||"+q+"IN"+q+"]||window.__BP_COUNTRY_PROFILES__.IN).timezone);let c=(typeof localStorage<"+q+"u"+q+"?localStorage.getItem("+q+"bp-language"+q+"):null)||o.data.language||"+q+"en"+q+";let profile=window.__BP_COUNTRY_PROFILES__[o.data.country||"+q+"IN"+q+"]||window.__BP_COUNTRY_PROFILES__.IN;localStorage.setItem("+q+"bp-locale"+q+",(c==="+q+"en"+q+"?profile.locale:({id:"+q+"id-ID"+q+",hi:"+q+"hi-IN"+q+",es:"+q+"es-ES"+q+",fr:"+q+"fr-FR"+q+",de:"+q+"de-DE"+q+",pt:"+q+"pt-BR"+q+",ar:"+q+"ar-AE"+q+",zh:"+q+"zh-CN"+q+",ja:"+q+"ja-JP"+q+",ko:"+q+"ko-KR"+q+",ms:"+q+"ms-MY"+q+"})[c]||profile.locale));"
+if (bundle.includes(settingsLoadAnchor)) bundle = replaceOnce(bundle,settingsLoadAnchor,settingsLoadReplacement,"initialize country and locale settings");
+const rtlAnchor = "document.documentElement.lang=e||"+q+"en"+q+";let t=t=>";
+const rtlReplacement = "document.documentElement.lang=e||"+q+"en"+q+";document.documentElement.dir=e==="+q+"ar"+q+"?"+q+"rtl"+q+":"+q+"ltr"+q+";let t=t=>";
+if (bundle.includes(rtlAnchor)) bundle = replaceOnce(bundle,rtlAnchor,rtlReplacement,"Arabic right-to-left page direction");
+const localeOnChangeAnchor = "if(re(e),localStorage.setItem("+q+"bp-language"+q+",e),Ae)";
+const localeOnChangeReplacement = "if(re(e),localStorage.setItem("+q+"bp-language"+q+",e),localStorage.setItem("+q+"bp-locale"+q+",(e==="+q+"en"+q+"?(window.__BP_COUNTRY_PROFILES__[localStorage.getItem("+q+"bp-country"+q+")||"+q+"IN"+q+"]||window.__BP_COUNTRY_PROFILES__.IN).locale:({id:"+q+"id-ID"+q+",hi:"+q+"hi-IN"+q+",es:"+q+"es-ES"+q+",fr:"+q+"fr-FR"+q+",de:"+q+"de-DE"+q+",pt:"+q+"pt-BR"+q+",ar:"+q+"ar-AE"+q+",zh:"+q+"zh-CN"+q+",ja:"+q+"ja-JP"+q+",ko:"+q+"ko-KR"+q+",ms:"+q+"ms-MY"+q+"})[e]||"+q+"en-US"+q+")),Ae)"
+if (bundle.includes(localeOnChangeAnchor)) bundle = replaceOnce(bundle,localeOnChangeAnchor,localeOnChangeReplacement,"update number locale on language change");
+// Language updates text only; country and currency settings remain separate from existing saved orders.
 function replaceOnce(source, before, after, label) {
   const count = source.split(before).length - 1;
   if (count !== 1) throw new Error(label + ": expected one match, found " + count);
@@ -58,7 +98,7 @@ bundle = replaceOnce(bundle, oldStatuses, newStatuses, "cancelled order status")
 
 // Add structured contact/address and local tax-reference fields without changing legacy data.
 const addressNotes = "I(" + q + "Address" + q + "," + q + "address" + q + "),I(" + q + "Notes" + q + "," + q + "notes" + q + "," + q + "textarea" + q + ")";
-const structuredAddressNotes = "I(" + q + "Address" + q + "," + q + "address" + q + "),I(" + q + "City" + q + "," + q + "city" + q + "),I(" + q + "State / Province" + q + "," + q + "state" + q + "),I(" + q + "Postal code" + q + "," + q + "postal_code" + q + "),I(" + q + "Country" + q + "," + q + "country" + q + "),I(" + q + "Tax registration ID" + q + "," + q + "tax_id" + q + "),I(" + q + "Notes" + q + "," + q + "notes" + q + "," + q + "textarea" + q + ")";
+const structuredAddressNotes = "I("+q+"Address"+q+","+q+"address"+q+"),I("+q+"City"+q+","+q+"city"+q+"),I("+q+"State / Province"+q+","+q+"state"+q+"),I("+q+"Postal code"+q+","+q+"postal_code"+q+"),I("+q+"Country"+q+","+q+"country"+q+"),I("+q+"Tax registration ID"+q+","+q+"tax_id"+q+"),I("+q+"Notes"+q+","+q+"notes"+q+","+q+"textarea"+q+")";
 if (bundle.split(addressNotes).length !== 3) throw new Error("Expected customer and supplier address forms.");
 bundle = bundle.replaceAll(addressNotes, structuredAddressNotes);
 const productSkuCategory = "I(" + q + "SKU / code" + q + "," + q + "sku" + q + "),I(" + q + "Category" + q;
@@ -69,7 +109,7 @@ bundle = replaceOnce(bundle, productSkuCategory, productCodes, "product barcode 
 const purchaseExtras = [
   simpleInput("Supplier invoice / bill reference", "supplier_reference", "text", "Supplier invoice number"),
   label("Supplier payment due date", input("payment_due_date", "date", "l.payment_due_date??" + q + q, "")),
-  label("Amount paid now", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.paid_amount??0,onChange:e=>h(" + q + "paid_amount" + q + ",e.target.value)})"),
+  label("Initial amount paid (new purchase only)", "(0,j.jsx)("+q+"input"+q+",{type:"+q+"number"+q+",min:"+q+"0"+q+",step:"+q+"0.01"+q+",value:l.paid_amount??0,disabled:!!l.id,onChange:e=>h("+q+"paid_amount"+q+",e.target.value)})"),
   label("Payment method", "(0,j.jsxs)(" + q + "select" + q + ",{value:l.payment_method??" + q + "cash" + q + ",onChange:e=>h(" + q + "payment_method" + q + ",e.target.value),children:[(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "cash" + q + ",children:" + q + "Cash" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "bank" + q + ",children:" + q + "Bank transfer" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "card" + q + ",children:" + q + "Card" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "other" + q + ",children:" + q + "Other" + q + "})]})"),
   label("Discount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.discount??0,onChange:e=>h(" + q + "discount" + q + ",e.target.value)})"),
   label("Tax amount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.tax??0,onChange:e=>h(" + q + "tax" + q + ",e.target.value)})"),
@@ -103,6 +143,9 @@ const safeAddTitle = "`Add ${typeof e===`string`?(tn[e]?.toLowerCase()??e):`reco
 if (!bundle.includes(unsafeAddTitle)) throw new Error("Could not locate record modal title; refusing an unsafe title fallback.");
 bundle = bundle.replace(unsafeAddTitle, safeAddTitle);
 
+const profileInjectionAnchor = "window.__BP_API_BASE_URL__=";
+if (!bundle.includes(profileInjectionAnchor)) throw new Error("Could not locate local app bootstrap for country profiles.");
+bundle = replaceOnce(bundle,profileInjectionAnchor,"window.__BP_COUNTRY_PROFILES__="+JSON.stringify(countryProfiles)+";"+profileInjectionAnchor,"country profile injection");
 const onlineLabel = "fe?" + q + "Connected" + q + ":" + q + "Offline · records need internet" + q;
 bundle = bundle.replace(onlineLabel, "fe?" + q + "On-device data" + q + ":" + q + "On-device data" + q);
 await writeFile(bundlePath, bundle, "utf8");
