@@ -38,11 +38,41 @@ const fields = [
   label("Delivery address", "(0,j.jsx)(" + q + "textarea" + q + ",{value:l.delivery_address??" + q + q + ",onChange:e=>h(" + q + "delivery_address" + q + ",e.target.value),rows:2,placeholder:" + q + "Full delivery address" + q + "})"),
   label("Shipping charge (₹)", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.shipping_charge??0,onChange:e=>h(" + q + "shipping_charge" + q + ",e.target.value)})"),
   "]:null})"
-].join("");
+].join(",");
 bundle = bundle.replace(deliveryAnchor, deliveryDue + "," + fields + orderStatus);
+
+const unsafeHomeAdd = "Te=e=>{ie({entity:e??(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";
+const safeHomeAdd = "Te=e=>{ie({entity:typeof e===`string`?e:(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";
+if (!bundle.includes(unsafeHomeAdd)) throw new Error("Could not locate Home add handler; refusing to leave the React-event save bug in place.");
+bundle = bundle.replace(unsafeHomeAdd, safeHomeAdd);
+
+const unsafeAddTitle = "`Add ${tn[e]?.toLowerCase()??e}`";
+const safeAddTitle = "`Add ${typeof e===`string`?(tn[e]?.toLowerCase()??e):`record`}`";
+if (!bundle.includes(unsafeAddTitle)) throw new Error("Could not locate record modal title; refusing an unsafe title fallback.");
+bundle = bundle.replace(unsafeAddTitle, safeAddTitle);
+
 const onlineLabel = "fe?" + q + "Connected" + q + ":" + q + "Offline · records need internet" + q;
 bundle = bundle.replace(onlineLabel, "fe?" + q + "On-device data" + q + ":" + q + "On-device data" + q);
 await writeFile(bundlePath, bundle, "utf8");
+
+const cssFiles = files.filter((name) => name.endsWith(".css"));
+if (cssFiles.length !== 1) throw new Error("Expected exactly one Business Plan stylesheet; found " + cssFiles.length);
+const cssPath = join("www/assets", cssFiles[0]);
+let css = await readFile(cssPath, "utf8");
+const viewportFix = `
+/* bp-mobile-overflow-guard */
+html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
+.app-shell{width:100%;max-width:100vw;overflow-x:clip}
+.main-area,.content-wrap,.dashboard-middle,.dashboard-lower,.reports-grid,.settings-layout,.metric-grid,.page-heading,.topbar,.topbar-left,.topbar-right,.records-panel,.record-modal,.record-form,.form-grid{min-width:0;max-width:100%}
+.content-wrap{width:100%}
+.heading-actions{max-width:100%;flex-wrap:wrap}
+.table-scroll{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.record-modal{width:min(680px,calc(100vw - 16px))}
+.form-grid>*{min-width:0}
+.record-form input,.record-form select,.record-form textarea{min-width:0;max-width:100%}
+`;
+if (!css.includes("bp-mobile-overflow-guard")) css += viewportFix;
+await writeFile(cssPath, css, "utf8");
 
 html = html.replace(/<script[^>]*offline-runtime\.js[^>]*><\/script>\s*/g, "");
 if (!html.includes("</head>")) throw new Error("www/index.html has no </head> tag.");
