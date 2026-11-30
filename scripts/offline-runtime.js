@@ -158,11 +158,22 @@
     (order.items || []).forEach(function (item) {
       var product = list(ws, "products").find(function (p) { return p.id === item.product_id; });
       if (product) {
-        product.stock_quantity = Math.max(0, num(product.stock_quantity) - num(item.quantity));
+        product.stock_quantity = num(product.stock_quantity) - num(item.quantity);
         list(ws, "stock").unshift({ id: makeId("stk"), product_id: product.id, product_name: product.name, entry_type: "out", quantity: num(item.quantity), entry_date: today(), reference: order.order_number, notes: "Stock issued for delivered order" });
       }
     });
     order.stock_applied = true;
+  }
+  function reverseOrderStock(ws, order) {
+    if (!order.stock_applied) return;
+    (order.items || []).forEach(function (item) {
+      var product = list(ws, "products").find(function (p) { return p.id === item.product_id; });
+      if (product) {
+        product.stock_quantity = num(product.stock_quantity) + num(item.quantity);
+        list(ws, "stock").unshift({ id: makeId("stk"), product_id: product.id, product_name: product.name, entry_type: "in", quantity: num(item.quantity), entry_date: today(), reference: order.order_number, notes: "Stock restored because delivered order status changed" });
+      }
+    });
+    order.stock_applied = false;
   }
   function applyPurchaseStock(ws, purchase) {
     if (purchase.stock_applied || purchase.status !== "received") return;
@@ -295,6 +306,12 @@
       if (!ENTITY_NAMES.includes(entity)) return json({ error: "Unknown Business Plan section: " + entity }, 404);
       var rows = list(currentWs, entity);
       if (method === "DELETE") {
+        var target = rows.find(function (r) { return r.id === body.id; });
+        if (!target) return json({ error: "Record not found." }, 404);
+        if (entity === "payments") {
+          updateOrderPayment(currentWs, target, -1);
+          updatePurchasePayment(currentWs, target, -1);
+        }
         var before = rows.length;
         currentWs.data[entity] = rows.filter(function (r) { return r.id !== body.id; });
         if (currentWs.data[entity].length === before) return json({ error: "Record not found." }, 404);
@@ -305,8 +322,19 @@
         var record = rows.find(function (r) { return r.id === body.id; });
         if (!record) return json({ error: "Record not found." }, 404);
         var oldStatus = record.status;
+        if (entity === "payments") {
+          updateOrderPayment(currentWs, record, -1);
+          updatePurchasePayment(currentWs, record, -1);
+        }
         Object.assign(record, body.data || {});
+        if (entity === "payments") {
+          record.amount = num(record.amount);
+          if (record.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
+          updateOrderPayment(currentWs, record, 1);
+          updatePurchasePayment(currentWs, record, 1);
+        }
         if (entity === "orders" && record.status === "delivered" && oldStatus !== "delivered") applyOrderStock(currentWs, record);
+        if (entity === "orders" && oldStatus === "delivered" && record.status !== "delivered") reverseOrderStock(currentWs, record);
         if (entity === "purchases" && record.status === "received") applyPurchaseStock(currentWs, record);
         if (entity === "orders") record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
         log(currentWs, "updated", entity, "Record " + (record.order_number || record.name || record.id));
@@ -322,7 +350,7 @@
         data.status = data.status || "new";
         data.items = Array.isArray(data.items) ? data.items : [];
         data.total_amount = orderTotal(data);
-        data.paid_amount = Math.min(data.total_amount, num(data.advance));
+        data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.advance)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
         data.delivery_method = data.delivery_method || "courier";
         ensureCustomer(currentWs, data);
@@ -336,7 +364,7 @@
         data.status = data.status || "ordered";
         data.items = Array.isArray(data.items) ? data.items : [];
         data.total_amount = purchaseTotal(data);
-        data.paid_amount = num(data.paid_amount);
+        data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.paid_amount)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
         rows.unshift(data);
         if (data.expected_date) addReminder(currentWs, "Expected supplier delivery from " + (data.supplier_name || "supplier"), "delivery", data.expected_date, "Purchase " + data.id, data.id);
@@ -345,6 +373,7 @@
         data.payment_date = data.payment_date || today();
         data.direction = data.direction || "in";
         data.amount = num(data.amount);
+        if (data.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
         rows.unshift(data);
         updateOrderPayment(currentWs, data, 1);
         updatePurchasePayment(currentWs, data, 1);
@@ -355,10 +384,13 @@
       } else if (entity === "stock") {
         data.entry_date = data.entry_date || today();
         data.quantity = num(data.quantity);
+        if (!["in", "out", "adjustment"].includes(data.entry_type) || data.quantity < 0 || (data.entry_type !== "adjustment" && data.quantity === 0)) {
+          return json({ error: "Choose a valid stock movement and quantity." }, 422);
+        }
         var product = list(currentWs, "products").find(function (p) { return p.id === data.product_id; });
         if (product) {
           if (data.entry_type === "in") product.stock_quantity = num(product.stock_quantity) + data.quantity;
-          else if (data.entry_type === "out") product.stock_quantity = Math.max(0, num(product.stock_quantity) - data.quantity);
+          else if (data.entry_type === "out") product.stock_quantity = num(product.stock_quantity) - data.quantity;
           else if (data.entry_type === "adjustment") product.stock_quantity = data.quantity;
           data.product_name = product.name;
         }
