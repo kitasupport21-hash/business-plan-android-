@@ -63,8 +63,11 @@ const productResult = await api("/api/business?entity=products", "POST", {
 const productId = productResult.data.id;
 check("product creation and opening-stock ledger", productResult.status === 200 && (await api("/api/business?entity=stock")).data.some(row => row.notes === "Opening stock when product was created"));
 
+const customerResult = await api("/api/business?entity=customers", "POST", {
+  data: { name: "QA Customer", phone: "+62-812-0000", email: "qa@example.test", address: "Jl. Merdeka 1", city: "Jakarta", state: "DKI Jakarta", postal_code: "10110", country: "Indonesia", tax_id: "NPWP-TEST-001" }
+});
 const orderResult = await api("/api/business?entity=orders", "POST", {
-  data: { customer_name: "QA Customer", items: [{ product_id: productId, product_name: "Pen", quantity: 3, unit_price: 10, unit_cost: 5 }] }
+  data: { customer_id: customerResult.data.id, customer_name: "QA Customer", recipient_phone: "+62-812-0000", delivery_address: "Jl. Merdeka 1", items: [{ product_id: productId, product_name: "Pen", quantity: 3, unit_price: 10, unit_cost: 5 }] }
 });
 const orderId = orderResult.data.id;
 check("order subtotal and total calculation", orderResult.status === 200 && orderResult.data.subtotal === 30 && orderResult.data.total_amount === 30);
@@ -97,9 +100,19 @@ const undelivered = await api("/api/business?entity=orders", "PATCH", { id: orde
 check("changing delivery status restores inventory", undelivered.status === 200 && (await api("/api/business?entity=products")).data[0].stock_quantity === 10);
 const invoice = await api("/api/business?entity=order_items&order_id=" + encodeURIComponent(orderId));
 check("invoice line-items include calculated line totals", invoice.status === 200 && invoice.data[0].quantity === 5 && invoice.data[0].line_total === 50);
+const invoiceOrder = await api("/api/business?entity=orders");
+check("invoice order includes linked customer tax ID and contact/address details", invoiceOrder.status === 200 && invoiceOrder.data[0].customer_tax_id === "NPWP-TEST-001" && invoiceOrder.data[0].customer_phone === "+62-812-0000" && invoiceOrder.data[0].customer_address.includes("Jakarta"));
 
+const invalidReturn = await api("/api/business?entity=returns", "POST", {
+  data: { order_id: orderId, product_name: "Not in order", quantity: 1, restock: "yes", resolution: "exchange" }
+});
+check("return form rejects products not in selected order", invalidReturn.status === 422);
+const invalidReturnOrder = await api("/api/business?entity=returns", "POST", {
+  data: { order_id: "missing-order", product_name: "Pen", quantity: 1, restock: "yes", resolution: "exchange" }
+});
+check("return form rejects an unknown order", invalidReturnOrder.status === 422);
 const returnResult = await api("/api/business?entity=returns", "POST", {
-  data: { product_id: productId, product_name: "Pen", quantity: 1, restock: "yes", resolution: "exchange" }
+  data: { order_id: orderId, product_id: productId, product_name: "Pen", quantity: 1, restock: "yes", resolution: "exchange" }
 });
 check("return adds inventory and stock history", returnResult.status === 200 && (await api("/api/business?entity=stock")).data.some(row => row.notes === "Stock received from customer return"));
 const returnDelete = await api("/api/business?entity=returns", "DELETE", { id: returnResult.data.id });

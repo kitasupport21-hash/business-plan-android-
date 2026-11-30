@@ -36,6 +36,10 @@ const fields = [
   simpleInput("Tracking / reference number", "tracking_number", "text", "Tracking number"),
   simpleInput("Tracking link", "tracking_url", "url", "https://..."),
   label("Delivery address", "(0,j.jsx)(" + q + "textarea" + q + ",{value:l.delivery_address??" + q + q + ",onChange:e=>h(" + q + "delivery_address" + q + ",e.target.value),rows:2,placeholder:" + q + "Full delivery address" + q + "})"),
+  simpleInput("Delivery city", "delivery_city", "text", "City"),
+  simpleInput("Delivery state / province", "delivery_state", "text", "State / province"),
+  simpleInput("Delivery postal code", "delivery_postal_code", "text", "Postal code"),
+  simpleInput("Delivery country", "delivery_country", "text", "Country"),
   label("Shipping charge (₹)", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.shipping_charge??0,onChange:e=>h(" + q + "shipping_charge" + q + ",e.target.value)})"),
   "]:null})"
 ].join(",");
@@ -110,7 +114,7 @@ const purchaseExtras = [
   simpleInput("Supplier invoice / bill reference", "supplier_reference", "text", "Supplier invoice number"),
   label("Supplier payment due date", input("payment_due_date", "date", "l.payment_due_date??" + q + q, "")),
   label("Initial amount paid (new purchase only)", "(0,j.jsx)("+q+"input"+q+",{type:"+q+"number"+q+",min:"+q+"0"+q+",step:"+q+"0.01"+q+",value:l.paid_amount??0,disabled:!!l.id,onChange:e=>h("+q+"paid_amount"+q+",e.target.value)})"),
-  label("Payment method", "(0,j.jsxs)(" + q + "select" + q + ",{value:l.payment_method??" + q + "cash" + q + ",onChange:e=>h(" + q + "payment_method" + q + ",e.target.value),children:[(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "cash" + q + ",children:" + q + "Cash" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "bank" + q + ",children:" + q + "Bank transfer" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "card" + q + ",children:" + q + "Card" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "other" + q + ",children:" + q + "Other" + q + "})]})"),
+  label("Payment method", "(0,j.jsxs)(" + q + "select" + q + ",{value:l.payment_method??(localStorage.getItem(" + q + "bp-country" + q + ")===" + q + "ID" + q + "?" + q + "qris" + q + ":" + q + "cash" + q + "),onChange:e=>h(" + q + "payment_method" + q + ",e.target.value),children:[(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "cash" + q + ",children:" + q + "Cash" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "upi" + q + ",children:" + q + "UPI" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "qris" + q + ",children:" + q + "QRIS" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "bank" + q + ",children:" + q + "Bank transfer" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "card" + q + ",children:" + q + "Card" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "other" + q + ",children:" + q + "Other" + q + "})]})"),
   label("Discount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.discount??0,onChange:e=>h(" + q + "discount" + q + ",e.target.value)})"),
   label("Tax amount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.tax??0,onChange:e=>h(" + q + "tax" + q + ",e.target.value)})"),
   label("Shipping / extra charges", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.shipping_charge??0,onChange:e=>h(" + q + "shipping_charge" + q + ",e.target.value)})")
@@ -133,6 +137,36 @@ const newWorkspaceHelp = "Business records are stored on this phone. To move the
 bundle = replaceOnce(bundle, oldWorkspaceHelp, newWorkspaceHelp, "workspace transfer guidance");
 
 
+// Region-aware choices, returns, generic currency labels and complete invoice details.
+const returnFieldsAnchor = "rn[e]??[];return(0,j.jsx)(";
+if (!bundle.includes(returnFieldsAnchor)) throw new Error("Could not locate dynamic return form fields.");
+const returnFieldsReplacement = "e===" + q + "returns" + q + "?rn.returns.map(field=>field.name===" + q + "order_id" + q + "?{...field,type:" + q + "select" + q + ",options:[{value:" + q + q + ",label:" + q + "Choose order" + q + "},...(i.orders??[]).map(order=>({value:order.id,label:(order.order_number||order.id)+" + q + " · " + q + "+(order.customer_name||" + q + q + ")}))]}:field.name===" + q + "product_name" + q + "?{...field,type:" + q + "select" + q + ",options:[{value:" + q + q + ",label:" + q + "Choose product" + q + "},...(i.products??[]).map(product=>({value:product.name,label:product.name}))]}:field):";
+bundle = replaceOnce(bundle, returnFieldsAnchor, returnFieldsReplacement + returnFieldsAnchor, "return order and product selectors");
+
+const upiOption = "(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "upi" + q + ",children:" + q + "UPI" + q + "})";
+const qrisOption = "(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "qris" + q + ",children:" + q + "QRIS" + q + "})";
+const cashOption = "(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "cash" + q + ",children:" + q + "Cash" + q + "})";
+if (bundle.includes(upiOption + "," + cashOption)) bundle = replaceOnce(bundle, upiOption + "," + cashOption, upiOption + "," + qrisOption + "," + cashOption, "QRIS advance payment option");
+const paymentUpi = "{value:" + q + "upi" + q + ",label:" + q + "UPI" + q + "}";
+const paymentBank = "{value:" + q + "bank" + q + ",label:" + q + "Bank transfer" + q + "}";
+if (bundle.includes(paymentUpi + "," + paymentBank)) bundle = replaceOnce(bundle, paymentUpi + "," + paymentBank, paymentUpi + ",{value:" + q + "qris" + q + ",label:" + q + "QRIS" + q + "}," + paymentBank, "QRIS payment list option");
+
+// Do not display rupee symbols on generic amount labels. Currency formatting uses the selected workspace currency.
+for (const amountLabel of ["Purchase price (₹)","Selling price (₹)","Amount (₹)","Refund amount (₹)","Advance received (₹)","Shipping charge (₹)","Unit cost (₹)","Discount (₹)","Tax (₹)"]) {
+  bundle = bundle.replaceAll(amountLabel, amountLabel.replace(" (₹)", ""));
+}
+
+// Include country-specific registration/contact details on printable invoices.
+const sellerAddress = "r.address&&(0,j.jsx)(" + q + "small" + q + ",{children:r.address})";
+if (bundle.includes(sellerAddress)) bundle = replaceOnce(bundle,sellerAddress,sellerAddress+",r.tax_id&&(0,j.jsx)(" + q + "small" + q + ",{children:" + q + "Tax ID: " + q + "+r.tax_id})","invoice seller tax registration");
+const buyerDue = "(0,j.jsxs)(" + q + "small" + q + ",{children:[" + q + "Due date: " + q + ",e.due_date||" + q + "As agreed" + q + "]})";
+const buyerDetails = buyerDue + ",e.customer_phone&&(0,j.jsx)(" + q + "small" + q + ",{children:e.customer_phone}),(e.delivery_address||e.customer_address)&&(0,j.jsx)(" + q + "small" + q + ",{children:e.delivery_address||e.customer_address}),e.payment_due_date&&(0,j.jsx)(" + q + "small" + q + ",{children:" + q + "Payment due: " + q + "+e.payment_due_date}),e.customer_tax_id&&(0,j.jsx)(" + q + "small" + q + ",{children:" + q + "Tax ID: " + q + "+e.customer_tax_id})";
+if (bundle.includes(buyerDue)) bundle = replaceOnce(bundle,buyerDue,buyerDetails,"invoice buyer contact and tax details");
+const invoiceTax = "Number(e.tax)>0&&(0,j.jsxs)(" + q + "div" + q + ",{className:" + q + "invoice-subtotal" + q + ",children:[(0,j.jsx)(" + q + "span" + q + ",{children:" + q + "Tax" + q + "}),(0,j.jsx)(" + q + "b" + q + ",{children:F(e.tax,n)})]}),";
+const invoiceShipping = "Number(e.shipping_charge)>0&&(0,j.jsxs)(" + q + "div" + q + ",{className:" + q + "invoice-subtotal" + q + ",children:[(0,j.jsx)(" + q + "span" + q + ",{children:" + q + "Shipping charge" + q + "}),(0,j.jsx)(" + q + "b" + q + ",{children:F(e.shipping_charge,n)})]}),";
+if (bundle.includes(invoiceTax)) bundle = replaceOnce(bundle,invoiceTax,invoiceShipping+invoiceTax,"invoice shipping amount");
+
+if (!bundle.includes("QRIS") || !bundle.includes("Choose product") || !bundle.includes("Delivery postal code")) throw new Error("Regional form checks failed.");
 const unsafeHomeAdd = "Te=e=>{ie({entity:e??(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";
 const safeHomeAdd = "Te=e=>{ie({entity:typeof e===`string`?e:(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";
 if (!bundle.includes(unsafeHomeAdd)) throw new Error("Could not locate Home add handler; refusing to leave the React-event save bug in place.");

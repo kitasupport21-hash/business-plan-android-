@@ -396,6 +396,14 @@
         var purchases = list(ws, "purchases").filter(function (purchase) { return purchase.supplier_id === supplier.id || (!purchase.supplier_id && String(purchase.supplier_name || "").trim().toLowerCase() === String(supplier.name || "").trim().toLowerCase()); });
         return Object.assign({}, supplier, { purchase_count: purchases.length, balance: sum(purchases, function (purchase) { return Math.max(0, num(purchase.total_amount) - num(purchase.paid_amount)); }) });
       }) });
+      if (entity === "orders") return json({ data: list(ws, "orders").map(function (order) {
+        var customer = list(ws, "customers").find(function (record) { return record.id === order.customer_id || (!order.customer_id && String(record.name || "").trim().toLowerCase() === String(order.customer_name || "").trim().toLowerCase()); });
+        return Object.assign({}, order, {
+          customer_tax_id: order.customer_tax_id || (customer && customer.tax_id) || "",
+          customer_phone: order.recipient_phone || order.customer_phone || (customer && customer.phone) || "",
+          customer_address: order.customer_address || (customer && [customer.address, customer.city, customer.state, customer.postal_code, customer.country].filter(Boolean).join(", ")) || ""
+        });
+      }) });
       if (ENTITY_NAMES.includes(entity)) return json({ data: list(ws, entity) });
       return fail("Unknown Business Plan section: " + entity, 404);
     }
@@ -491,6 +499,18 @@
           if (record.stock_applied && (nextRecord.status !== "received" || purchaseItemsChanged)) reversePurchaseStock(currentWs, record);
         }
         if (entity === "returns") {
+          if (nextRecord.order_id) {
+            var linkedOrder = list(currentWs, "orders").find(function (order) { return order.id === nextRecord.order_id || order.order_number === nextRecord.order_id; });
+            if (!linkedOrder) return json({ error: "Choose an existing customer order for this return." }, 422);
+            var returnedItem = (linkedOrder.items || []).find(function (item) {
+              return (nextRecord.product_id && item.product_id === nextRecord.product_id) ||
+                (!nextRecord.product_id && String(item.product_name || "").trim().toLowerCase() === String(nextRecord.product_name || "").trim().toLowerCase());
+            });
+            if (!returnedItem) return json({ error: "Choose a product that belongs to the selected customer order." }, 422);
+            if (!nextRecord.product_id && returnedItem.product_id) nextRecord.product_id = returnedItem.product_id;
+            if (!nextRecord.product_name) nextRecord.product_name = returnedItem.product_name || "";
+            if (!nextRecord.customer_name) nextRecord.customer_name = linkedOrder.customer_name || "";
+          }
           if (nextRecord.restock === "yes" && (num(nextRecord.quantity) <= 0 || !findReturnProduct(currentWs, nextRecord))) return json({ error: "Choose an existing product and a return quantity greater than zero." }, 422);
           var nextReturnProduct = findReturnProduct(currentWs, nextRecord);
           if (nextReturnProduct) nextRecord.product_id = nextReturnProduct.id;
@@ -610,6 +630,18 @@
       } else if (entity === "returns") {
         data.return_date = data.return_date || today();
         data.quantity = num(data.quantity);
+        if (data.order_id) {
+          var linkedOrder = list(currentWs, "orders").find(function (order) { return order.id === data.order_id || order.order_number === data.order_id; });
+          if (!linkedOrder) return json({ error: "Choose an existing customer order for this return." }, 422);
+          if (!data.customer_name) data.customer_name = linkedOrder.customer_name || "";
+          var returnedItem = (linkedOrder.items || []).find(function (item) {
+            return (data.product_id && item.product_id === data.product_id) ||
+              (!data.product_id && String(item.product_name || "").trim().toLowerCase() === String(data.product_name || "").trim().toLowerCase());
+          });
+          if (!returnedItem) return json({ error: "Choose a product that belongs to the selected customer order." }, 422);
+          if (!data.product_id && returnedItem.product_id) data.product_id = returnedItem.product_id;
+          if (!data.product_name) data.product_name = returnedItem.product_name || "";
+        }
         if (data.restock === "yes" && (data.quantity <= 0 || !findReturnProduct(currentWs, data))) return json({ error: "Choose an existing product and a return quantity greater than zero." }, 422);
         var returnProduct = findReturnProduct(currentWs, data);
         if (returnProduct) data.product_id = returnProduct.id;
