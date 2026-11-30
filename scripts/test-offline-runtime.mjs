@@ -33,7 +33,7 @@ const indexedDB = {
   }
 };
 const localStorage = { values: {}, getItem(key) { return this.values[key] ?? null; }, setItem(key, value) { this.values[key] = value; } };
-const window = { indexedDB, localStorage, crypto: webcrypto, location: { href: "https://localhost/" }, fetch: globalThis.fetch };
+const window = { indexedDB, localStorage, crypto: webcrypto, location: { href: "https://localhost/" }, fetch: globalThis.fetch, atob, btoa };
 vm.runInNewContext(source, {
   window, URL, Response, Uint8Array, Array, Number, String, Math, Date, Promise, Object, JSON, console, atob, btoa
 });
