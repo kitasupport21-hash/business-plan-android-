@@ -4,10 +4,11 @@ const config: CapacitorConfig = {
   appId: 'com.businessplan.workspace',
   appName: 'Business Plan',
   webDir: 'www',
+  // The UI is bundled locally in the APK. The remote host is used only by API requests.
   server: {
-    url: 'https://business-plan.higgsfield.app',
+    androidScheme: 'https',
+    hostname: 'localhost',
     cleartext: false,
-    allowNavigation: ['business-plan.higgsfield.app'],
   },
   android: {
     allowMixedContent: false,

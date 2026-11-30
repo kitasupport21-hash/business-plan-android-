@@ -10,34 +10,53 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build standalone Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies
         run: npm install
+
+      - name: Bundle the full Business Plan app UI locally
+        run: |
+          rm -rf www
+          mkdir -p www
+          tar -xzf business-plan-native.tar.gz -C www
+          test -s www/index.html
+          test -s "$(find www/assets -maxdepth 1 -name '*.js' -print -quit)"
+          test -s "$(find www/assets -maxdepth 1 -name '*.css' -print -quit)"
+
       - name: Generate Android project
         run: npx cap add android
+
       - name: Sync Capacitor
         run: npx cap sync android
+
       - name: Build APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: business-plan-debug-apk
+          name: business-plan-standalone-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
