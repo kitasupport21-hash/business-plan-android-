@@ -14,7 +14,7 @@ let bundle = await readFile(bundlePath, "utf8");
 const q = String.fromCharCode(96);
 
 const deliveryDue = "(0,j.jsxs)(" + q + "label" + q + ",{children:[o?" + q + "Delivery due" + q + ":" + q + "Expected arrival" + q + ",(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "date" + q + ",value:l[o?" + q + "due_date" + q + ":" + q + "expected_date" + q + "]??" + q + q + ",onChange:e=>h(o?" + q + "due_date" + q + ":" + q + "expected_date" + q + ",e.target.value)})]})";
-const orderStatus = ",(0,j.jsxs)(" + q + "label" + q + ",{children:[" + q + "Order status" + q;
+const orderStatus = ",(0,j.jsxs)(" + q + "label" + q + ",{children:[o?" + q + "Order status" + q + ":" + q + "Purchase status" + q + ",";
 const deliveryAnchor = deliveryDue + orderStatus;
 if (!bundle.includes(deliveryAnchor)) throw new Error("Could not locate the existing order form. Refusing to build an incomplete APK.");
 
@@ -40,6 +40,58 @@ const fields = [
   "]:null})"
 ].join(",");
 bundle = bundle.replace(deliveryAnchor, deliveryDue + "," + fields + orderStatus);
+function replaceOnce(source, before, after, label) {
+  const count = source.split(before).length - 1;
+  if (count !== 1) throw new Error(label + ": expected one match, found " + count);
+  return source.replace(before, after);
+}
+
+// Keep saved order and purchase lines when opening an edit form.
+const defaultStatus = "status:" + q + "new" + q + ",payment_method:" + q + "upi" + q;
+bundle = replaceOnce(bundle, defaultStatus, "status:s?" + q + "ordered" + q + ":" + q + "new" + q + ",payment_method:(localStorage.getItem(" + q + "bp-country" + q + ")===" + q + "ID" + q + "?" + q + "qris" + q + ":" + q + "upi" + q + ")", "purchase default status");
+const itemDefault = "...t??{},...o||s?{items:[{product_id:" + q + q + ",product_name:" + q + q + ",quantity:1,unit_price:0,unit_cost:0}]}:{}";
+const preservedItems = "...t??{},...((o||s)?{items:Array.isArray(t?.items)?t.items:[{product_id:" + q + q + ",product_name:" + q + q + ",quantity:1,unit_price:0,unit_cost:0}]}:{})";
+bundle = replaceOnce(bundle, itemDefault, preservedItems, "preserve saved order and purchase items");
+const oldStatuses = "children:(o?[" + q + "new" + q + "," + q + "confirmed" + q + "," + q + "processing" + q + "," + q + "ready" + q + "," + q + "shipped" + q + "," + q + "delivered" + q + "]:[" + q + "ordered" + q + "," + q + "received" + q + "]).map";
+const newStatuses = "children:(o?[" + q + "new" + q + "," + q + "confirmed" + q + "," + q + "processing" + q + "," + q + "ready" + q + "," + q + "shipped" + q + "," + q + "delivered" + q + "," + q + "cancelled" + q + "]:[" + q + "ordered" + q + "," + q + "received" + q + "]).map";
+bundle = replaceOnce(bundle, oldStatuses, newStatuses, "cancelled order status");
+
+// Add structured contact/address and local tax-reference fields without changing legacy data.
+const addressNotes = "I(" + q + "Address" + q + "," + q + "address" + q + "),I(" + q + "Notes" + q + "," + q + "notes" + q + "," + q + "textarea" + q + ")";
+const structuredAddressNotes = "I(" + q + "Address" + q + "," + q + "address" + q + "),I(" + q + "City" + q + "," + q + "city" + q + "),I(" + q + "State / Province" + q + "," + q + "state" + q + "),I(" + q + "Postal code" + q + "," + q + "postal_code" + q + "),I(" + q + "Country" + q + "," + q + "country" + q + "),I(" + q + "Tax registration ID" + q + "," + q + "tax_id" + q + "),I(" + q + "Notes" + q + "," + q + "notes" + q + "," + q + "textarea" + q + ")";
+if (bundle.split(addressNotes).length !== 3) throw new Error("Expected customer and supplier address forms.");
+bundle = bundle.replaceAll(addressNotes, structuredAddressNotes);
+const productSkuCategory = "I(" + q + "SKU / code" + q + "," + q + "sku" + q + "),I(" + q + "Category" + q;
+const productCodes = "I(" + q + "SKU / code" + q + "," + q + "sku" + q + "),I(" + q + "Barcode" + q + "," + q + "barcode" + q + "),I(" + q + "Product tax code (HSN/SAC etc.)" + q + "," + q + "tax_code" + q + "),I(" + q + "Category" + q;
+bundle = replaceOnce(bundle, productSkuCategory, productCodes, "product barcode and tax code fields");
+
+// Supplier purchase form: supplier reference, payment due date, deposit and extra costs.
+const purchaseExtras = [
+  simpleInput("Supplier invoice / bill reference", "supplier_reference", "text", "Supplier invoice number"),
+  label("Supplier payment due date", input("payment_due_date", "date", "l.payment_due_date??" + q + q, "")),
+  label("Amount paid now", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.paid_amount??0,onChange:e=>h(" + q + "paid_amount" + q + ",e.target.value)})"),
+  label("Payment method", "(0,j.jsxs)(" + q + "select" + q + ",{value:l.payment_method??" + q + "cash" + q + ",onChange:e=>h(" + q + "payment_method" + q + ",e.target.value),children:[(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "cash" + q + ",children:" + q + "Cash" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "bank" + q + ",children:" + q + "Bank transfer" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "card" + q + ",children:" + q + "Card" + q + "}),(0,j.jsx)(" + q + "option" + q + ",{value:" + q + "other" + q + ",children:" + q + "Other" + q + "})]})"),
+  label("Discount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.discount??0,onChange:e=>h(" + q + "discount" + q + ",e.target.value)})"),
+  label("Tax amount", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.tax??0,onChange:e=>h(" + q + "tax" + q + ",e.target.value)})"),
+  label("Shipping / extra charges", "(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "number" + q + ",min:" + q + "0" + q + ",step:" + q + "0.01" + q + ",value:l.shipping_charge??0,onChange:e=>h(" + q + "shipping_charge" + q + ",e.target.value)})")
+].join(",");
+const purchaseBranchAnchor = "]:null})" + orderStatus;
+const purchaseBranch = "]:s?[" + purchaseExtras + "]:null})" + orderStatus;
+bundle = replaceOnce(bundle, purchaseBranchAnchor, purchaseBranch, "purchase-specific form fields");
+
+// Make custom items explicit: they do not change inventory unless an inventory product is selected.
+bundle = bundle.replace("Or enter product name", "Non-stock item name (not tracked in inventory)");
+
+// Do not advertise team invitations while secure staff sign-in is unavailable.
+const staffCard = "staff:{title:" + q + "Team access" + q + ",subtitle:" + q + "Invite team members with role-based permissions." + q + ",add:" + q + "Add team member" + q;
+const staffDisabled = "staff:{title:" + q + "Team access" + q + ",subtitle:" + q + "Secure staff sign-in is not available yet. Team invitations are temporarily disabled." + q + ",add:" + q + q;
+bundle = replaceOnce(bundle, staffCard, staffDisabled, "disable incomplete staff invitations");
+
+// Do not imply that a local recovery code transfers data to another phone.
+const oldWorkspaceHelp = "Your browser stays connected for up to one year. To open this workspace on another device, use its Business ID and the Recovery Code you saved when creating it.";
+const newWorkspaceHelp = "Business records are stored on this phone. To move them to another phone, download a backup here and restore it on the new device. Business ID and Recovery Code alone do not transfer records.";
+bundle = replaceOnce(bundle, oldWorkspaceHelp, newWorkspaceHelp, "workspace transfer guidance");
+
 
 const unsafeHomeAdd = "Te=e=>{ie({entity:e??(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";
 const safeHomeAdd = "Te=e=>{ie({entity:typeof e===`string`?e:(m===`home`||m===`insights`||m===`reports`||m===`activity`?`orders`:m)})}";

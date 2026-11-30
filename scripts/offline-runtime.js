@@ -22,6 +22,13 @@
     return Array.from(bytes).map(function (v) { return alphabet[v % alphabet.length]; }).join("");
   }
   function today() {
+    try {
+      var timezone = window.localStorage.getItem("bp-timezone") || "Asia/Kolkata";
+      var parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+      var values = {};
+      parts.forEach(function (part) { if (part.type !== "literal") values[part.type] = part.value; });
+      if (values.year && values.month && values.day) return values.year + "-" + values.month + "-" + values.day;
+    } catch (_) {}
     var d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
@@ -109,11 +116,18 @@
     list(ws, "activity").unshift({ id: makeId("act"), created_at: new Date().toISOString(), actor_name: ws.user.name, action: action, entity: entity, details: details || "" });
   }
   function sum(values, fn) { return values.reduce(function (total, item) { return total + fn(item); }, 0); }
-  function orderTotal(order) {
-    var subtotal = sum(order.items || [], function (item) { return num(item.quantity) * num(item.unit_price); });
-    return Math.max(0, subtotal - num(order.discount) + num(order.tax) + num(order.shipping_charge));
+  function orderSubtotal(order) {
+    return sum(order.items || [], function (item) { return num(item.quantity) * num(item.unit_price); });
   }
-  function purchaseTotal(purchase) { return sum(purchase.items || [], function (item) { return num(item.quantity) * num(item.unit_cost); }); }
+  function orderTotal(order) {
+    return Math.max(0, orderSubtotal(order) - num(order.discount) + num(order.tax) + num(order.shipping_charge));
+  }
+  function purchaseSubtotal(purchase) {
+    return sum(purchase.items || [], function (item) { return num(item.quantity) * num(item.unit_cost); });
+  }
+  function purchaseTotal(purchase) {
+    return Math.max(0, purchaseSubtotal(purchase) - num(purchase.discount) + num(purchase.tax) + num(purchase.shipping_charge));
+  }
   function addReminder(ws, title, kind, date, notes, linkedId) {
     if (!date) return;
     var reminders = list(ws, "reminders");
@@ -368,7 +382,10 @@
       if (entity === "order_items") {
         var invoiceOrder = list(ws, "orders").find(function (order) { return order.id === url.searchParams.get("order_id"); });
         if (!invoiceOrder) return fail("Order not found for this invoice.", 404);
-        return json({ data: Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [] });
+        var invoiceItems = (Array.isArray(invoiceOrder.items) ? invoiceOrder.items : []).map(function (item) {
+          return Object.assign({}, item, { line_total: num(item.quantity) * num(item.unit_price) });
+        });
+        return json({ data: invoiceItems });
       }
       if (entity === "staff") return json({ data: [] });
       if (entity === "customers") return json({ data: list(ws, "customers").map(function (customer) {
@@ -494,11 +511,13 @@
           updatePurchasePayment(currentWs, record, 1);
         }
         if (entity === "orders") {
+          record.subtotal = orderSubtotal(record);
           record.total_amount = orderTotal(record);
           record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
           if (record.status === "delivered" && !record.stock_applied) applyOrderStock(currentWs, record);
         }
         if (entity === "purchases") {
+          record.subtotal = purchaseSubtotal(record);
           record.total_amount = purchaseTotal(record);
           record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
           if (record.status === "received" && !record.stock_applied) applyPurchaseStock(currentWs, record);
@@ -526,6 +545,7 @@
         data.order_date = data.order_date || today();
         data.status = data.status || "new";
         data.items = Array.isArray(data.items) ? data.items : [];
+        data.subtotal = orderSubtotal(data);
         data.total_amount = orderTotal(data);
         data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.advance)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
@@ -544,6 +564,7 @@
         data.status = data.status || "ordered";
         data.items = Array.isArray(data.items) ? data.items : [];
         if (data.items.some(function (item) { return num(item.quantity) <= 0 || num(item.unit_cost) < 0; })) return json({ error: "Each purchase item must have a positive quantity and non-negative cost." }, 422);
+        data.subtotal = purchaseSubtotal(data);
         data.total_amount = purchaseTotal(data);
         data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.paid_amount)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
@@ -551,6 +572,7 @@
         rows.unshift(data);
         if (data.paid_amount > 0) makePayment(currentWs, { direction: "out", amount: data.paid_amount, payment_date: data.purchase_date, method: data.payment_method || "cash", related_type: "purchase", related_id: data.id, party_name: data.supplier_name, notes: "Initial payment for purchase " + data.id });
         if (data.expected_date) addReminder(currentWs, "Expected supplier delivery from " + (data.supplier_name || "supplier"), "delivery", data.expected_date, "Purchase " + data.id, data.id);
+        if (data.payment_due_date && data.balance > 0) addReminder(currentWs, "Pay " + data.balance + " to " + (data.supplier_name || "supplier"), "payment", data.payment_due_date, "Payment due for purchase " + data.id, data.id);
         applyPurchaseStock(currentWs, data);
       } else if (entity === "products") {
         data.stock_quantity = num(data.stock_quantity);

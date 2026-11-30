@@ -67,7 +67,7 @@ const orderResult = await api("/api/business?entity=orders", "POST", {
   data: { customer_name: "QA Customer", items: [{ product_id: productId, product_name: "Pen", quantity: 3, unit_price: 10, unit_cost: 5 }] }
 });
 const orderId = orderResult.data.id;
-check("order total calculation", orderResult.status === 200 && orderResult.data.total_amount === 30);
+check("order subtotal and total calculation", orderResult.status === 200 && orderResult.data.subtotal === 30 && orderResult.data.total_amount === 30);
 const paymentResult = await api("/api/business?entity=payments", "POST", {
   data: { direction: "in", amount: 5, related_type: "order", related_id: orderId, party_name: "QA Customer" }
 });
@@ -96,7 +96,7 @@ check("delivered order item edit reconciles inventory", deliveredEdit.status ===
 const undelivered = await api("/api/business?entity=orders", "PATCH", { id: orderId, data: { status: "new" } });
 check("changing delivery status restores inventory", undelivered.status === 200 && (await api("/api/business?entity=products")).data[0].stock_quantity === 10);
 const invoice = await api("/api/business?entity=order_items&order_id=" + encodeURIComponent(orderId));
-check("invoice line-items endpoint", invoice.status === 200 && invoice.data[0].quantity === 5);
+check("invoice line-items include calculated line totals", invoice.status === 200 && invoice.data[0].quantity === 5 && invoice.data[0].line_total === 50);
 
 const returnResult = await api("/api/business?entity=returns", "POST", {
   data: { product_id: productId, product_name: "Pen", quantity: 1, restock: "yes", resolution: "exchange" }
@@ -106,10 +106,10 @@ const returnDelete = await api("/api/business?entity=returns", "DELETE", { id: r
 check("deleting return reverses its stock entry", returnDelete.status === 200 && (await api("/api/business?entity=products")).data[0].stock_quantity === 10);
 
 const purchaseResult = await api("/api/business?entity=purchases", "POST", {
-  data: { supplier_name: "QA Supplier", items: [{ product_id: productId, product_name: "Pen", quantity: 4, unit_cost: 5 }], status: "received" }
+  data: { supplier_name: "QA Supplier", items: [{ product_id: productId, product_name: "Pen", quantity: 4, unit_cost: 5 }], discount: 2, tax: 1, shipping_charge: 2, payment_due_date: "2026-12-05", status: "received" }
 });
 const purchaseId = purchaseResult.data.id;
-check("received purchase adds stock", purchaseResult.status === 200 && (await api("/api/business?entity=products")).data[0].stock_quantity === 14);
+check("received purchase calculates adjusted total and adds stock", purchaseResult.status === 200 && purchaseResult.data.subtotal === 20 && purchaseResult.data.total_amount === 21 && (await api("/api/business?entity=products")).data[0].stock_quantity === 14);
 const supplierPayment = await api("/api/business?entity=payments", "POST", {
   data: { direction: "out", amount: 5, related_type: "purchase", related_id: purchaseId, party_name: "QA Supplier" }
 });
@@ -120,6 +120,8 @@ const supplierOverpayment = await api("/api/business?entity=payments", "POST", {
 check("supplier overpayment is rejected", supplierOverpayment.status === 422);
 const purchaseStatus = await api("/api/business?entity=purchases", "PATCH", { id: purchaseId, data: { status: "ordered" } });
 check("changing received purchase status reverses stock", purchaseStatus.status === 200 && (await api("/api/business?entity=products")).data[0].stock_quantity === 10);
+const purchaseReminders = await api("/api/business?entity=reminders");
+check("supplier payment due date creates a reminder", purchaseReminders.status === 200 && purchaseReminders.data.some(reminder => reminder.linked_id === purchaseId && reminder.kind === "payment" && reminder.due_date === "2026-12-05"));
 
 const invalidStockOut = await api("/api/business?entity=stock", "POST", {
   data: { product_id: productId, entry_type: "out", quantity: 999 }
@@ -128,7 +130,7 @@ check("stock cannot become negative", invalidStockOut.status === 422);
 const customerSummary = await api("/api/business?entity=customers");
 const supplierSummary = await api("/api/business?entity=suppliers");
 check("customer order count and balance are derived", customerSummary.status === 200 && customerSummary.data.some(customer => customer.name === "QA Customer" && customer.order_count === 1 && customer.balance === 43));
-check("supplier purchase balance is derived", supplierSummary.status === 200 && supplierSummary.data.some(supplier => supplier.name === "QA Supplier" && supplier.purchase_count === 1 && supplier.balance === 15));
+check("supplier purchase balance is derived", supplierSummary.status === 200 && supplierSummary.data.some(supplier => supplier.name === "QA Supplier" && supplier.purchase_count === 1 && supplier.balance === 16));
 const staff = await api("/api/business?entity=staff");
 const staffPost = await api("/api/business?entity=staff", "POST", { data: { name: "Unsafe staff" } });
 check("unsafe staff access is disabled", staff.status === 200 && staff.data.length === 0 && staffPost.status === 501);
