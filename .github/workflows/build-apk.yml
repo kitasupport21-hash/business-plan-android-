@@ -40,6 +40,9 @@ jobs:
           test -s "$(find www/assets -maxdepth 1 -name '*.js' -print -quit)"
           test -s "$(find www/assets -maxdepth 1 -name '*.css' -print -quit)"
 
+      - name: Add native API transport bridge
+        run: node scripts/patch-native-api.mjs
+
       - name: Generate Android project
         run: npx cap add android
 
