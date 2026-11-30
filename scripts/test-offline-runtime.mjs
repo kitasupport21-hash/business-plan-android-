@@ -127,8 +127,10 @@ const invalidStockOut = await api("/api/business?entity=stock", "POST", {
 check("stock cannot become negative", invalidStockOut.status === 422);
 const customerSummary = await api("/api/business?entity=customers");
 const supplierSummary = await api("/api/business?entity=suppliers");
-check("customer order count and balance are derived", customerSummary.status === 200 && customerSummary.data[0].order_count === 1 && customerSummary.data[0].balance === 33);
-check("supplier purchase balance is derived", supplierSummary.status === 200 && supplierSummary.data[0].purchase_count === 1 && supplierSummary.data[0].balance === 15);
+console.log("Customer summary test data:", JSON.stringify(customerSummary.data));
+console.log("Supplier summary test data:", JSON.stringify(supplierSummary.data));
+check("customer order count and balance are derived", customerSummary.status === 200 && customerSummary.data.some(customer => customer.name === "QA Customer" && customer.order_count === 1 && customer.balance === 33));
+check("supplier purchase balance is derived", supplierSummary.status === 200 && supplierSummary.data.some(supplier => supplier.name === "QA Supplier" && supplier.purchase_count === 1 && supplier.balance === 15));
 const staff = await api("/api/business?entity=staff");
 const staffPost = await api("/api/business?entity=staff", "POST", { data: { name: "Unsafe staff" } });
 check("unsafe staff access is disabled", staff.status === 200 && staff.data.length === 0 && staffPost.status === 501);
