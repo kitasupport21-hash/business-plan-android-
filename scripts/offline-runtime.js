@@ -132,10 +132,45 @@
     list(ws, "customers").unshift(customer);
     order.customer_id = customer.id;
   }
+  function ensureSupplier(ws, purchase) {
+    if (purchase.supplier_id) return;
+    var name = String(purchase.supplier_name || "").trim();
+    if (!name) return;
+    var found = list(ws, "suppliers").find(function (supplier) { return String(supplier.name || "").trim().toLowerCase() === name.toLowerCase(); });
+    if (found) { purchase.supplier_id = found.id; return; }
+    var supplier = { id: makeId("sup"), name: name, phone: purchase.supplier_phone || "", email: purchase.supplier_email || "", address: purchase.supplier_address || "", notes: "Added from supplier purchase", created_at: new Date().toISOString() };
+    list(ws, "suppliers").unshift(supplier);
+    purchase.supplier_id = supplier.id;
+  }
+  function findReturnProduct(ws, record) {
+    if (record.product_id) {
+      var byId = list(ws, "products").find(function (product) { return product.id === record.product_id; });
+      if (byId) return byId;
+    }
+    var name = String(record.product_name || "").trim().toLowerCase();
+    return name ? list(ws, "products").find(function (product) { return String(product.name || "").trim().toLowerCase() === name; }) : null;
+  }
+  function canReverseReturnStock(ws, record) {
+    if (record.restock !== "yes") return true;
+    var product = findReturnProduct(ws, record);
+    return !product || num(product.stock_quantity) >= num(record.quantity);
+  }
+  function adjustReturnStock(ws, record, direction) {
+    if (record.restock !== "yes") return;
+    var product = findReturnProduct(ws, record);
+    if (!product) return;
+    var quantity = num(record.quantity);
+    product.stock_quantity = num(product.stock_quantity) + quantity * direction;
+    list(ws, "stock").unshift({ id: makeId("stk"), product_id: product.id, product_name: product.name, entry_type: direction > 0 ? "in" : "out", quantity: quantity, entry_date: record.return_date || today(), reference: record.id || "return", notes: direction > 0 ? "Stock received from customer return" : "Stock reversed because customer return changed" });
+  }
   function makePayment(ws, values) {
     var payment = Object.assign({ id: makeId("pay"), payment_date: today(), method: "cash", reference: "", notes: "", created_at: new Date().toISOString() }, values);
     list(ws, "payments").unshift(payment);
     return payment;
+  }
+  function removeRelatedPayments(ws, type, id) {
+    var payments = list(ws, "payments");
+    ws.data.payments = payments.filter(function (payment) { return !(payment.related_type === type && payment.related_id === id); });
   }
   function updateOrderPayment(ws, payment, direction) {
     if (payment.related_type !== "order" || !payment.related_id) return;
@@ -152,6 +187,25 @@
     var delta = num(payment.amount) * (payment.direction === "in" ? -1 : 1) * direction;
     purchase.paid_amount = Math.max(0, num(purchase.paid_amount) + delta);
     purchase.balance = Math.max(0, num(purchase.total_amount) - num(purchase.paid_amount));
+  }
+  function canApplyOrderStock(ws, order, restoreOrder) {
+    var required = {};
+    (order.items || []).forEach(function (item) { if (item.product_id) required[item.product_id] = (required[item.product_id] || 0) + num(item.quantity); });
+    if (restoreOrder && restoreOrder.stock_applied) (restoreOrder.items || []).forEach(function (item) { if (item.product_id) required[item.product_id] = (required[item.product_id] || 0) - num(item.quantity); });
+    return Object.keys(required).every(function (productId) {
+      var product = list(ws, "products").find(function (p) { return p.id === productId; });
+      if (!product) return false;
+      var need = required[productId];
+      return need <= 0 || num(product.stock_quantity) >= need;
+    });
+  }
+  function canReversePurchaseStock(ws, purchase) {
+    var required = {};
+    (purchase.items || []).forEach(function (item) { if (item.product_id) required[item.product_id] = (required[item.product_id] || 0) + num(item.quantity); });
+    return Object.keys(required).every(function (productId) {
+      var product = list(ws, "products").find(function (p) { return p.id === productId; });
+      return product && num(product.stock_quantity) >= required[productId];
+    });
   }
   function applyOrderStock(ws, order) {
     if (order.stock_applied) return;
@@ -185,6 +239,17 @@
       }
     });
     purchase.stock_applied = true;
+  }
+  function reversePurchaseStock(ws, purchase) {
+    if (!purchase.stock_applied) return;
+    (purchase.items || []).forEach(function (item) {
+      var product = list(ws, "products").find(function (p) { return p.id === item.product_id; });
+      if (product) {
+        product.stock_quantity = num(product.stock_quantity) - num(item.quantity);
+        list(ws, "stock").unshift({ id: makeId("stk"), product_id: product.id, product_name: product.name, entry_type: "out", quantity: num(item.quantity), entry_date: today(), reference: purchase.id, notes: "Stock reversed because supplier purchase changed" });
+      }
+    });
+    purchase.stock_applied = false;
   }
   function overview(ws) {
     var orders = list(ws, "orders");
@@ -221,10 +286,10 @@
     var groups = {};
     list(ws, "expenses").forEach(function (e) { var key = e.category || "Other"; groups[key] = (groups[key] || 0) + num(e.amount); });
     var top = {};
-    delivered.forEach(function (o) { (o.items || []).forEach(function (item) { var key = item.product_name || "Other"; top[key] = (top[key] || 0) + num(item.quantity); }); });
+    delivered.forEach(function (o) { (o.items || []).forEach(function (item) { var key = item.product_name || "Other"; if (!top[key]) top[key] = { quantity: 0, revenue: 0 }; top[key].quantity += num(item.quantity); top[key].revenue += num(item.quantity) * num(item.unit_price); }); });
     return { sales: sales, cost: cost, expenses: expenses, netProfit: sales - cost - expenses, monthly: monthly,
       expenseGroups: Object.keys(groups).map(function (category) { return { category: category, amount: groups[category] }; }),
-      topProducts: Object.keys(top).map(function (name) { return { name: name, quantity: top[name] }; }).sort(function (a, b) { return b.quantity - a.quantity; }).slice(0, 5) };
+      topProducts: Object.keys(top).map(function (name) { return { name: name, quantity: top[name].quantity, revenue: top[name].revenue }; }).sort(function (a, b) { return b.quantity - a.quantity; }).slice(0, 5) };
   }
   async function parseJsonBody(init) {
     if (!init || init.body == null || typeof init.body !== "string") return {};
@@ -270,6 +335,20 @@
       if (entity === "settings") return json({ data: ws.settings });
       if (entity === "reports") return json({ data: reports(ws) });
       if (entity === "backup") return json({ workspaceId: ws.id, recoveryCode: ws.recoveryCode, settings: ws.settings, data: ws.data, createdAt: new Date().toISOString() });
+      if (entity === "order_items") {
+        var invoiceOrder = list(ws, "orders").find(function (order) { return order.id === url.searchParams.get("order_id"); });
+        if (!invoiceOrder) return fail("Order not found for this invoice.", 404);
+        return json({ data: Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [] });
+      }
+      if (entity === "staff") return json({ data: [] });
+      if (entity === "customers") return json({ data: list(ws, "customers").map(function (customer) {
+        var orders = list(ws, "orders").filter(function (order) { return order.customer_id === customer.id || (!order.customer_id && String(order.customer_name || "").trim().toLowerCase() === String(customer.name || "").trim().toLowerCase()); });
+        return Object.assign({}, customer, { order_count: orders.length, balance: sum(orders, function (order) { return Math.max(0, num(order.total_amount) - num(order.paid_amount)); }) });
+      }) });
+      if (entity === "suppliers") return json({ data: list(ws, "suppliers").map(function (supplier) {
+        var purchases = list(ws, "purchases").filter(function (purchase) { return purchase.supplier_id === supplier.id || (!purchase.supplier_id && String(purchase.supplier_name || "").trim().toLowerCase() === String(supplier.name || "").trim().toLowerCase()); });
+        return Object.assign({}, supplier, { purchase_count: purchases.length, balance: sum(purchases, function (purchase) { return Math.max(0, num(purchase.total_amount) - num(purchase.paid_amount)); }) });
+      }) });
       if (ENTITY_NAMES.includes(entity)) return json({ data: list(ws, entity) });
       return fail("Unknown Business Plan section: " + entity, 404);
     }
@@ -288,6 +367,12 @@
             if (!rows.some(function (r) { return r.id === record.id; })) { rows.push(record); count++; }
           });
         });
+        if (incoming.receipts && typeof incoming.receipts === "object") {
+          if (!currentWs.data.receipts) currentWs.data.receipts = {};
+          Object.keys(incoming.receipts).forEach(function (key) {
+            if (!currentWs.data.receipts[key]) { currentWs.data.receipts[key] = incoming.receipts[key]; count++; }
+          });
+        }
         if (incoming.settings || (body.data && body.data.settings)) Object.assign(currentWs.settings, incoming.settings || body.data.settings);
         log(currentWs, "backup restored", "backup", count + " records checked");
         return json({ recordsChecked: count });
@@ -297,6 +382,7 @@
     return mutate(function (current) {
       var currentWs = active(current);
       if (!currentWs) return json({ error: "No active workspace." }, 401);
+      if (entity === "staff") return fail("Team access is unavailable until secure staff sign-in is implemented.", 501);
       if (entity === "settings") {
         if (method === "DELETE") return fail("Settings cannot be deleted.");
         Object.assign(currentWs.settings, body.data || {});
@@ -312,31 +398,90 @@
           updateOrderPayment(currentWs, target, -1);
           updatePurchasePayment(currentWs, target, -1);
         }
-        var before = rows.length;
+        if (entity === "orders") {
+          reverseOrderStock(currentWs, target);
+          removeRelatedPayments(currentWs, "order", target.id);
+          currentWs.data.reminders = list(currentWs, "reminders").filter(function (reminder) { return reminder.linked_id !== target.id; });
+        }
+        if (entity === "purchases") {
+          if (target.stock_applied && !canReversePurchaseStock(currentWs, target)) return json({ error: "This received purchase cannot be deleted because some of its stock has already been used. Reconcile inventory first." }, 422);
+          reversePurchaseStock(currentWs, target);
+          removeRelatedPayments(currentWs, "purchase", target.id);
+          currentWs.data.reminders = list(currentWs, "reminders").filter(function (reminder) { return reminder.linked_id !== target.id; });
+        }
+        if (entity === "returns") {
+          if (!canReverseReturnStock(currentWs, target)) return json({ error: "Returned stock has already been used. Reconcile inventory before deleting this return." }, 422);
+          adjustReturnStock(currentWs, target, -1);
+          removeRelatedPayments(currentWs, "return", target.id);
+        }
         currentWs.data[entity] = rows.filter(function (r) { return r.id !== body.id; });
-        if (currentWs.data[entity].length === before) return json({ error: "Record not found." }, 404);
         log(currentWs, "deleted", entity, "Record " + body.id);
         return json({ success: true });
       }
       if (method === "PATCH") {
         var record = rows.find(function (r) { return r.id === body.id; });
         if (!record) return json({ error: "Record not found." }, 404);
-        var oldStatus = record.status;
+        var patch = body.data && typeof body.data === "object" ? body.data : {};
+        var nextRecord = Object.assign({}, record, patch);
+        if (entity === "payments") {
+          nextRecord.amount = num(nextRecord.amount);
+          if (nextRecord.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
+        }
+        if (entity === "orders") {
+          var nextOrderTotal = orderTotal(nextRecord);
+          if (nextOrderTotal < num(record.paid_amount)) return json({ error: "Order total cannot be lower than payments already received. Record a refund first." }, 422);
+          var orderItemsChanged = Object.prototype.hasOwnProperty.call(patch, "items") && JSON.stringify(nextRecord.items || []) !== JSON.stringify(record.items || []);
+          if (nextRecord.status === "delivered" && (!record.stock_applied || orderItemsChanged) && !canApplyOrderStock(currentWs, nextRecord, record.stock_applied ? record : null)) return json({ error: "Not enough stock to deliver this order. Receive or adjust inventory first." }, 422);
+          if (record.stock_applied && (nextRecord.status !== "delivered" || orderItemsChanged)) reverseOrderStock(currentWs, record);
+        }
+        if (entity === "purchases") {
+          var nextPurchaseTotal = purchaseTotal(nextRecord);
+          if (nextPurchaseTotal < num(record.paid_amount)) return json({ error: "Purchase total cannot be lower than payments already made. Record a refund first." }, 422);
+          var purchaseItemsChanged = Object.prototype.hasOwnProperty.call(patch, "items") && JSON.stringify(nextRecord.items || []) !== JSON.stringify(record.items || []);
+          if (record.stock_applied && (nextRecord.status !== "received" || purchaseItemsChanged) && !canReversePurchaseStock(currentWs, record)) return json({ error: "This purchase stock has already been used. Reconcile inventory before changing or deleting this received purchase." }, 422);
+          if (record.stock_applied && (nextRecord.status !== "received" || purchaseItemsChanged)) reversePurchaseStock(currentWs, record);
+        }
+        if (entity === "returns") {
+          if (nextRecord.restock === "yes" && (num(nextRecord.quantity) <= 0 || !findReturnProduct(currentWs, nextRecord))) return json({ error: "Choose an existing product and a return quantity greater than zero." }, 422);
+          var nextReturnProduct = findReturnProduct(currentWs, nextRecord);
+          if (nextReturnProduct) nextRecord.product_id = nextReturnProduct.id;
+          if (!canReverseReturnStock(currentWs, record)) return json({ error: "Returned stock has already been used. Reconcile inventory before editing this return." }, 422);
+          adjustReturnStock(currentWs, record, -1);
+          removeRelatedPayments(currentWs, "return", record.id);
+        }
+        if (entity === "products" && Object.prototype.hasOwnProperty.call(patch, "stock_quantity") && num(nextRecord.stock_quantity) < 0) return json({ error: "Stock quantity cannot be negative." }, 422);
+        var oldProductStock = entity === "products" ? num(record.stock_quantity) : 0;
         if (entity === "payments") {
           updateOrderPayment(currentWs, record, -1);
           updatePurchasePayment(currentWs, record, -1);
         }
-        Object.assign(record, body.data || {});
+        Object.assign(record, patch);
         if (entity === "payments") {
           record.amount = num(record.amount);
-          if (record.amount <= 0) return json({ error: "Payment amount must be greater than zero." }, 422);
           updateOrderPayment(currentWs, record, 1);
           updatePurchasePayment(currentWs, record, 1);
         }
-        if (entity === "orders" && record.status === "delivered" && oldStatus !== "delivered") applyOrderStock(currentWs, record);
-        if (entity === "orders" && oldStatus === "delivered" && record.status !== "delivered") reverseOrderStock(currentWs, record);
-        if (entity === "purchases" && record.status === "received") applyPurchaseStock(currentWs, record);
-        if (entity === "orders") record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
+        if (entity === "orders") {
+          record.total_amount = orderTotal(record);
+          record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
+          if (record.status === "delivered" && !record.stock_applied) applyOrderStock(currentWs, record);
+        }
+        if (entity === "purchases") {
+          record.total_amount = purchaseTotal(record);
+          record.balance = Math.max(0, num(record.total_amount) - num(record.paid_amount));
+          if (record.status === "received" && !record.stock_applied) applyPurchaseStock(currentWs, record);
+        }
+        if (entity === "products") {
+          record.stock_quantity = num(record.stock_quantity);
+          if (record.stock_quantity !== oldProductStock) list(currentWs, "stock").unshift({ id: makeId("stk"), product_id: record.id, product_name: record.name, entry_type: "adjustment", quantity: record.stock_quantity, entry_date: today(), reference: record.sku || record.id, notes: "Stock corrected from product details" });
+        }
+        if (entity === "returns") {
+          record.quantity = num(record.quantity);
+          var updatedReturnProduct = findReturnProduct(currentWs, record);
+          if (updatedReturnProduct) record.product_id = updatedReturnProduct.id;
+          adjustReturnStock(currentWs, record, 1);
+          if (num(record.refund_amount) > 0 && record.resolution === "refund") makePayment(currentWs, { direction: "out", amount: num(record.refund_amount), payment_date: record.return_date || today(), method: "cash", party_name: record.customer_name, related_type: "return", related_id: record.id, notes: "Refund for returned item " + record.product_name });
+        }
         log(currentWs, "updated", entity, "Record " + (record.order_number || record.name || record.id));
         return json({ success: true, data: record });
       }
@@ -353,8 +498,11 @@
         data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.advance)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
         data.delivery_method = data.delivery_method || "courier";
+        if (data.items.some(function (item) { return num(item.quantity) <= 0 || num(item.unit_price) < 0 || num(item.unit_cost) < 0; })) return json({ error: "Each order item must have a positive quantity and non-negative prices." }, 422);
+        if (data.status === "delivered" && !canApplyOrderStock(currentWs, data, null)) return json({ error: "Not enough stock to deliver this order. Receive or adjust inventory first." }, 422);
         ensureCustomer(currentWs, data);
         rows.unshift(data);
+        if (data.status === "delivered") applyOrderStock(currentWs, data);
         if (data.paid_amount > 0) makePayment(currentWs, { direction: "in", amount: data.paid_amount, payment_date: data.order_date, method: data.payment_method || "cash", related_type: "order", related_id: data.id, party_name: data.customer_name, notes: "Advance received for " + data.order_number });
         if (data.due_date) addReminder(currentWs, "Deliver " + data.order_number + " to " + (data.customer_name || "customer"), "delivery", data.due_date, data.delivery_method + (data.shipping_provider ? " · " + data.shipping_provider : ""), data.id);
         if (data.payment_due_date && data.balance > 0) addReminder(currentWs, "Collect " + data.balance + " from " + (data.customer_name || "customer"), "payment", data.payment_due_date, "Payment due for " + data.order_number, data.id);
@@ -363,12 +511,20 @@
         data.purchase_date = data.purchase_date || today();
         data.status = data.status || "ordered";
         data.items = Array.isArray(data.items) ? data.items : [];
+        if (data.items.some(function (item) { return num(item.quantity) <= 0 || num(item.unit_cost) < 0; })) return json({ error: "Each purchase item must have a positive quantity and non-negative cost." }, 422);
         data.total_amount = purchaseTotal(data);
         data.paid_amount = Math.min(data.total_amount, Math.max(0, num(data.paid_amount)));
         data.balance = Math.max(0, data.total_amount - data.paid_amount);
+        ensureSupplier(currentWs, data);
         rows.unshift(data);
+        if (data.paid_amount > 0) makePayment(currentWs, { direction: "out", amount: data.paid_amount, payment_date: data.purchase_date, method: data.payment_method || "cash", related_type: "purchase", related_id: data.id, party_name: data.supplier_name, notes: "Initial payment for purchase " + data.id });
         if (data.expected_date) addReminder(currentWs, "Expected supplier delivery from " + (data.supplier_name || "supplier"), "delivery", data.expected_date, "Purchase " + data.id, data.id);
         applyPurchaseStock(currentWs, data);
+      } else if (entity === "products") {
+        data.stock_quantity = num(data.stock_quantity);
+        if (data.stock_quantity < 0) return json({ error: "Stock quantity cannot be negative." }, 422);
+        rows.unshift(data);
+        if (data.stock_quantity > 0) list(currentWs, "stock").unshift({ id: makeId("stk"), product_id: data.id, product_name: data.name, entry_type: "in", quantity: data.stock_quantity, entry_date: today(), reference: data.sku || data.id, notes: "Opening stock when product was created" });
       } else if (entity === "payments") {
         data.payment_date = data.payment_date || today();
         data.direction = data.direction || "in";
@@ -388,22 +544,22 @@
           return json({ error: "Choose a valid stock movement and quantity." }, 422);
         }
         var product = list(currentWs, "products").find(function (p) { return p.id === data.product_id; });
-        if (product) {
-          if (data.entry_type === "in") product.stock_quantity = num(product.stock_quantity) + data.quantity;
-          else if (data.entry_type === "out") product.stock_quantity = num(product.stock_quantity) - data.quantity;
-          else if (data.entry_type === "adjustment") product.stock_quantity = data.quantity;
-          data.product_name = product.name;
-        }
+        if (!product) return json({ error: "Choose an existing inventory product." }, 404);
+        if (data.entry_type === "out" && num(product.stock_quantity) < data.quantity) return json({ error: "Not enough stock. Reduce the quantity or record a stock receipt first." }, 422);
+        if (data.entry_type === "in") product.stock_quantity = num(product.stock_quantity) + data.quantity;
+        else if (data.entry_type === "out") product.stock_quantity = num(product.stock_quantity) - data.quantity;
+        else if (data.entry_type === "adjustment") product.stock_quantity = data.quantity;
+        data.product_name = product.name;
         rows.unshift(data);
       } else if (entity === "returns") {
         data.return_date = data.return_date || today();
         data.quantity = num(data.quantity);
+        if (data.restock === "yes" && (data.quantity <= 0 || !findReturnProduct(currentWs, data))) return json({ error: "Choose an existing product and a return quantity greater than zero." }, 422);
+        var returnProduct = findReturnProduct(currentWs, data);
+        if (returnProduct) data.product_id = returnProduct.id;
         rows.unshift(data);
-        if (data.restock === "yes") {
-          var returnedProduct = list(currentWs, "products").find(function (p) { return p.name.toLowerCase() === String(data.product_name || "").toLowerCase(); });
-          if (returnedProduct) returnedProduct.stock_quantity = num(returnedProduct.stock_quantity) + data.quantity;
-        }
-        if (num(data.refund_amount) > 0 && data.resolution === "refund") makePayment(currentWs, { direction: "out", amount: num(data.refund_amount), payment_date: data.return_date, method: "cash", party_name: data.customer_name, notes: "Refund for returned item " + data.product_name });
+        adjustReturnStock(currentWs, data, 1);
+        if (num(data.refund_amount) > 0 && data.resolution === "refund") makePayment(currentWs, { direction: "out", amount: num(data.refund_amount), payment_date: data.return_date, method: "cash", party_name: data.customer_name, related_type: "return", related_id: data.id, notes: "Refund for returned item " + data.product_name });
       } else {
         rows.unshift(data);
       }
