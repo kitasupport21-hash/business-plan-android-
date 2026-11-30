@@ -42,6 +42,13 @@ jobs:
 
       - name: Add native API transport bridge
         run: node scripts/patch-native-api.mjs
+      - name: Upload temporary UI bundle for form audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: business-plan-ui-audit-bundle
+          path: www/
+          retention-days: 1
+
       - name: Test offline business flows
         run: node scripts/test-offline-runtime.mjs
 
