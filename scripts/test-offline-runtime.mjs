@@ -115,7 +115,7 @@ const supplierPayment = await api("/api/business?entity=payments", "POST", {
 });
 check("supplier payment links to purchase", supplierPayment.status === 200 && (await api("/api/business?entity=purchases")).data[0].paid_amount === 5);
 const supplierOverpayment = await api("/api/business?entity=payments", "POST", {
-  data: { direction: "out", amount: 16, related_type: "purchase", related_id: purchaseId }
+  data: { direction: "out", amount: 17, related_type: "purchase", related_id: purchaseId }
 });
 check("supplier overpayment is rejected", supplierOverpayment.status === 422);
 const purchaseStatus = await api("/api/business?entity=purchases", "PATCH", { id: purchaseId, data: { status: "ordered" } });
