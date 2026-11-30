@@ -13,7 +13,7 @@ const bundlePath = join("www/assets", jsFiles[0]);
 let bundle = await readFile(bundlePath, "utf8");
 const q = String.fromCharCode(96);
 
-const deliveryDue = "(0,j.jsxs)(" + q + "label" + q + ",{children:[" + q + "Delivery due" + q + ",(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "date" + q + ",value:l[o?" + q + "due_date" + q + ":" + q + "expected_date" + q + "]??" + q + q + ",onChange:e=>h(o?" + q + "due_date" + q + ":" + q + "expected_date" + q + ",e.target.value)})]})";
+const deliveryDue = "(0,j.jsxs)(" + q + "label" + q + ",{children:[o?" + q + "Delivery due" + q + ":" + q + "Expected arrival" + q + ",(0,j.jsx)(" + q + "input" + q + ",{type:" + q + "date" + q + ",value:l[o?" + q + "due_date" + q + ":" + q + "expected_date" + q + "]??" + q + q + ",onChange:e=>h(o?" + q + "due_date" + q + ":" + q + "expected_date" + q + ",e.target.value)})]})";
 const orderStatus = ",(0,j.jsxs)(" + q + "label" + q + ",{children:[" + q + "Order status" + q;
 const deliveryAnchor = deliveryDue + orderStatus;
 if (!bundle.includes(deliveryAnchor)) throw new Error("Could not locate the existing order form. Refusing to build an incomplete APK.");
