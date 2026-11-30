@@ -10,6 +10,9 @@ const config: CapacitorConfig = {
     hostname: 'localhost',
     cleartext: false,
   },
+  plugins: {
+    CapacitorHttp: { enabled: true },
+  },
   android: {
     allowMixedContent: false,
   },
