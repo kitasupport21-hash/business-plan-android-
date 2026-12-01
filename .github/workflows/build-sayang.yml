@@ -1,0 +1,66 @@
+name: Build Sayang APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Restore Sayang source archive
+        shell: bash
+        run: |
+          cat build-inputs/sayang-source.part-00.txt build-inputs/sayang-source.part-01.txt build-inputs/sayang-source.part-02.txt build-inputs/sayang-source.part-03.txt > /tmp/sayang-source.tar.bz2
+          tar -xjf /tmp/sayang-source.tar.bz2
+          test -f sayang_android/app/src/main/AndroidManifest.xml
+          test -f sayang_android/app/src/main/java/com/sayang/personal/MainActivity.kt
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
+
+      - name: Build debug APK
+        working-directory: sayang_android
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Verify APK does not request Internet permission
+        shell: bash
+        run: |
+          APK="sayang_android/app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -f "$APK"
+          "$AAPT" dump permissions "$APK" | tee /tmp/sayang-apk-permissions.txt
+          if grep -q "android.permission.INTERNET" /tmp/sayang-apk-permissions.txt; then
+            echo "ERROR: Sayang APK unexpectedly requests INTERNET permission."
+            exit 1
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayang-debug-apk
+          path: sayang_android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
