@@ -1,4 +1,4 @@
-name: Build Sayang APK
+name: Build Sayang APK # retry after Android SDK package fix
 
 on:
   push:
