@@ -3,7 +3,7 @@ name: Build Sayang APK
 on:
   push:
     branches:
-      - sayang-apk-build
+      - main
   workflow_dispatch:
 
 permissions:
@@ -19,8 +19,8 @@ jobs:
       - name: Restore Sayang source archive
         shell: bash
         run: |
-          cat build-inputs/sayang-source.part-00.txt build-inputs/sayang-source.part-01.txt build-inputs/sayang-source.part-02.txt build-inputs/sayang-source.part-03.txt > /tmp/sayang-source.tar.bz2.b64
-          base64 --decode /tmp/sayang-source.tar.bz2.b64 | tar -xj
+          cat build-inputs/sayang-source.part-00.txt build-inputs/sayang-source.part-01.txt build-inputs/sayang-source.part-02.txt build-inputs/sayang-source.part-03.txt > /tmp/sayang-source.tar.bz2
+          tar -xjf /tmp/sayang-source.tar.bz2
           test -f sayang_android/app/src/main/AndroidManifest.xml
           test -f sayang_android/app/src/main/java/com/sayang/personal/MainActivity.kt
 
